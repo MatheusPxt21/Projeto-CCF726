@@ -15,6 +15,7 @@ PROCESSED_FILE = os.path.join(PROCESSED_DIR, "eventos_processados.csv")
 RESULTS_FILE = os.path.join(DOCS_DIR, "resultados_experimentos.csv")
 DECISION_RESULTS_FILE = os.path.join(DOCS_DIR, "resultados_decisao.csv")
 MODEL_FILE = os.path.join(MODELS_DIR, "best_relocation_model.joblib")
+HYPERPARAMS_FILE = os.path.join(DOCS_DIR, "melhores_hiperparametros.json")
 
 RANDOM_STATE = 42
 N_INCIDENTES = 2500          # 2500 incidentes x 20 candidatos = 50.000 instâncias

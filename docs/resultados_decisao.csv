@@ -1,8 +1,8 @@
-estrategia,score_realizado_medio,score_realizado_dp,regret_medio,taxa_conflito_critico,top1_acc,top3_acc,p_wilcoxon_vs_RandomForest
-Aleatória,66.88,25.95,27.28,0.292,0.072,0.174,5.435e-71
-Baseline Gulosa,67.69,31.69,26.46,0.314,0.194,0.364,3.151e-55
-Menor sala que cabe,77.88,16.47,16.27,0.16,0.152,0.314,4.306e-56
-Perturbação Mínima,83.98,17.98,10.18,0.078,0.308,0.554,3.027e-30
+estrategia,score_realizado_medio,score_realizado_dp,regret_medio,taxa_conflito_critico,top1_acc,top3_acc,p_wilcoxon_vs_XGBoost
+Aleatória,66.88,25.95,27.28,0.292,0.072,0.174,6.386e-72
+Baseline Gulosa,67.69,31.69,26.46,0.314,0.194,0.364,1.234e-54
+Menor sala que cabe,77.88,16.47,16.27,0.16,0.152,0.314,9.567e-56
+Perturbação Mínima,83.98,17.98,10.18,0.078,0.308,0.554,2.385e-29
 Random Forest,91.37,7.418,2.782,0,0.466,0.784,
 XGBoost,91.29,7.519,2.872,0.002,0.448,0.784,
 Oráculo,94.16,6.006,0,0,1,1,

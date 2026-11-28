@@ -13,6 +13,7 @@ Protocolo:
 
 Uso: python -m src.models.train_evaluate
 """
+import json
 import time
 
 import joblib
@@ -98,7 +99,17 @@ def main():
         "colsample_bytree": uniform(0.5, 0.5), "min_child_weight": randint(1, 20),
         "reg_lambda": uniform(0.0, 5.0),
     }, Xtr, ytr, gtr, n_iter=30)
-    modelos = {"Random Forest": rf.best_estimator_, "XGBoost": xg.best_estimator_}
+    buscas = {"Random Forest": rf, "XGBoost": xg}
+    modelos = {n: b.best_estimator_ for n, b in buscas.items()}
+    # Seleção do modelo final SOMENTE pela validação cruzada no treino: o conjunto de
+    # teste não participa de nenhuma escolha (evita viés otimista na avaliação final).
+    rmse_cv = {n: -b.best_score_ for n, b in buscas.items()}
+    melhor = min(rmse_cv, key=rmse_cv.get)
+    hiper = {n: {k: (v.item() if hasattr(v, "item") else v) for k, v in b.best_params_.items()}
+             for n, b in buscas.items()}
+    with open(config.HYPERPARAMS_FILE, "w", encoding="utf-8") as f:
+        json.dump({"selecionado_por_cv": melhor, "rmse_cv": rmse_cv, "hiperparametros": hiper},
+                  f, ensure_ascii=False, indent=2)
 
     # ---------------- Avaliação pontual ----------------
     preds = {
@@ -117,6 +128,7 @@ def main():
         met, cm = metricas_pontuais(nome, yte.values, p)
         if nome in so_decisao:
             met.update(RMSE=np.nan, MAE=np.nan, R2=np.nan)  # não produz score: só decisão
+        met["RMSE_CV"] = rmse_cv.get(nome, np.nan)
         linhas.append(met)
         cms[nome] = cm
     tab = pd.DataFrame(linhas)
@@ -130,7 +142,6 @@ def main():
     ordem = ["Aleatória", "Baseline Gulosa", "Menor sala que cabe", "Perturbação Mínima",
              "Random Forest", "XGBoost", "Oráculo"]
     dec, por_inc = avaliar_decisoes(test, {k: estr[k] for k in ordem})
-    melhor = min(modelos, key=lambda n: tab.set_index("modelo").loc[n, "RMSE"])
     ganhos = {b: por_inc[melhor] - por_inc[b] for b in ("Baseline Gulosa", "Perturbação Mínima")}
     ics = {b: bootstrap_ic(g.values) for b, g in ganhos.items()}
     stat = {n: wilcoxon(por_inc[melhor], por_inc[n]).pvalue for n in
@@ -141,11 +152,12 @@ def main():
     dec.to_csv(config.DECISION_RESULTS_FILE, index=False, float_format="%.4g")
     import sklearn
     joblib.dump({"modelo": modelos[melhor], "nome": melhor, "features": config.FEATURES,
-                 "limiar_viavel": config.LIMIAR_VIAVEL, "params": (rf if melhor == "Random Forest" else xg).best_params_,
+                 "limiar_viavel": config.LIMIAR_VIAVEL, "params": hiper[melhor], "rmse_cv": rmse_cv[melhor],
                  "versoes": {"scikit-learn": sklearn.__version__, "xgboost": xgb.__version__,
                              "numpy": np.__version__}},
                 config.MODEL_FILE)
-    print(f"\nMelhor modelo: {melhor} -> {config.MODEL_FILE}")
+    print(f"\nModelo selecionado pela validação cruzada: {melhor} "
+          f"(RMSE-CV {rmse_cv[melhor]:.3f}) -> {config.MODEL_FILE}")
 
     # ---------------- Figuras ----------------
     # 1) Matrizes de confusão

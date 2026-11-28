@@ -1,0 +1,24 @@
+{
+  "selecionado_por_cv": "XGBoost",
+  "rmse_cv": {
+    "Random Forest": 11.330756453849384,
+    "XGBoost": 11.204394751192723
+  },
+  "hiperparametros": {
+    "Random Forest": {
+      "max_depth": 12,
+      "max_features": 0.6,
+      "min_samples_leaf": 12,
+      "n_estimators": 238
+    },
+    "XGBoost": {
+      "colsample_bytree": 0.7019180855290204,
+      "learning_rate": 0.03168060447961668,
+      "max_depth": 4,
+      "min_child_weight": 12,
+      "n_estimators": 709,
+      "reg_lambda": 3.481521364198942,
+      "subsample": 0.8849082359697769
+    }
+  }
+}
