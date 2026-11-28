@@ -122,6 +122,7 @@ Projeto-CCF726/
 │   │   ├── recommender.py                 <- Carrega o modelo e ranqueia as opções de um imprevisto
 │   │   └── recommend.py                   <- CLI de recomendação
 │   ├── api/app.py                         <- API REST (FastAPI): /saude, /modelo, /recomendar
+│   ├── deploy/aws_deploy.py               <- Implantação na AWS (ECR + EC2)
 │   ├── analysis/v1_vs_v2.py               <- Comparação do alvo v1 (degenerado) × v2
 │   ├── legacy/feature_engineering_v1.py   <- Código v1 arquivado (apenas registro)
 │   └── utils/
@@ -210,6 +211,30 @@ Docker: `docker build -t realocacao-api .` e depois `docker run --rm -p 8000:800
 A imagem instala só o `requirements-api.txt`, com as versões **fixas** usadas no treino, porque
 um `.joblib` pode quebrar quando a versão do scikit-learn muda. Ela roda sem root e tem
 *healthcheck* em `/saude`. O `.env` fica fora da imagem por causa do `.dockerignore`.
+
+### Implantação na AWS (ECR + EC2)
+
+```text
+docker build (local) ──push──▶ Amazon ECR "realocacao-api"
+                                   │ pull a cada boot
+EC2 t3.small (Amazon Linux 2023, LabInstanceProfile, Elastic IP)
+  └─ serviço systemd → contêiner na porta 80 → http://<IP>/docs
+```
+
+O script [`src/deploy/aws_deploy.py`](src/deploy/aws_deploy.py) usa `boto3` e as credenciais do
+`.env`. Ele não precisa de SSH nem de chave PEM, porque a instância se configura sozinha pelo
+*user-data*.
+
+| Comando | O que faz |
+|---|---|
+| `python -m src.deploy.aws_deploy imagem` | Build da imagem e push para o ECR |
+| `python -m src.deploy.aws_deploy instancia` | Cria a EC2 (ou religa a existente) e espera a API responder |
+| `python -m src.deploy.aws_deploy atualizar` | Reinicia a EC2 para baixar a imagem nova do ECR |
+| `python -m src.deploy.aws_deploy status` | Estado da instância e verificação da API |
+| `python -m src.deploy.aws_deploy destruir` | Apaga EC2, Elastic IP, security group e repositório ECR |
+
+No AWS Academy a EC2 é **parada** quando a sessão do Learner Lab termina. Ao reabrir o lab ela
+volta, e o serviço sobe a API sozinho em cerca de 15 s. O Elastic IP mantém o endereço fixo.
 
 ### Testes
 
