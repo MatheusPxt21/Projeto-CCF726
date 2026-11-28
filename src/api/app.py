@@ -13,10 +13,11 @@ Rotas:
 O agente do sistema multi-agente chama POST /recomendar com a grade do dia e a
 atividade afetada; exemplo de corpo em exemplos/requisicao_saturacao.json.
 """
+import time
 from contextlib import asynccontextmanager
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from src.inference.recommender import Recomendador, RequisicaoInvalida
@@ -38,6 +39,15 @@ app = FastAPI(
     version="1.0.0",
     lifespan=ciclo_de_vida,
 )
+
+
+@app.middleware("http")
+async def tempo_de_processamento(request: Request, call_next):
+    """Expõe o tempo gasto no servidor, separando-o da latência de rede do cliente."""
+    t0 = time.perf_counter()
+    resposta = await call_next(request)
+    resposta.headers["X-Tempo-Processamento-ms"] = f"{(time.perf_counter() - t0) * 1000:.2f}"
+    return resposta
 
 
 class Sessao(BaseModel):
