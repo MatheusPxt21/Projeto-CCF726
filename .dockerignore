@@ -1,0 +1,11 @@
+.env
+.env.*
+venv/
+.venv/
+.git/
+data/
+docs/
+tests/
+**/__pycache__/
+*.pdf
+CLAUDE.md

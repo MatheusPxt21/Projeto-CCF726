@@ -28,7 +28,8 @@ from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, mean_ab
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit, RandomizedSearchCV
 
 from src import config
-from src.baseline.greedy_baseline import avaliar_decisoes, escolher_por_score, estrategias_referencia
+from src.baseline.greedy_baseline import (avaliar_decisoes, cabe_na_sala, escolher_por_score,
+                                          estrategias_referencia)
 from src.utils.plot_style import AZUL, CORES, SEQ, TEXTO2, aplicar_estilo, salvar
 
 RS = config.RANDOM_STATE
@@ -105,13 +106,16 @@ def main():
         "Regras v1 (manual)": regra_v1(Xte),
         # A gulosa trata qualquer slot livre como viável -> score 100 para todos
         "Baseline Gulosa": np.full(len(Xte), 100.0),
+        # Perturbação Mínima (Müller et al., 2005): viável <=> satisfaz a restrição forte de capacidade
+        "Perturbação Mínima": np.where(cabe_na_sala(Xte) == 1, 100.0, 0.0),
     }
+    so_decisao = {"Baseline Gulosa", "Perturbação Mínima"}  # classificam, mas não produzem score
     for nome, m in modelos.items():
         preds[nome] = m.predict(Xte)
     linhas, cms = [], {}
     for nome, p in preds.items():
         met, cm = metricas_pontuais(nome, yte.values, p)
-        if nome == "Baseline Gulosa":
+        if nome in so_decisao:
             met.update(RMSE=np.nan, MAE=np.nan, R2=np.nan)  # não produz score: só decisão
         linhas.append(met)
         cms[nome] = cm
@@ -123,26 +127,30 @@ def main():
     estr = estrategias_referencia(test)
     for nome in modelos:
         estr[nome] = escolher_por_score(test, f"pred_{nome}")
-    ordem = ["Aleatória", "Baseline Gulosa", "Menor sala que cabe", "Random Forest", "XGBoost", "Oráculo"]
+    ordem = ["Aleatória", "Baseline Gulosa", "Menor sala que cabe", "Perturbação Mínima",
+             "Random Forest", "XGBoost", "Oráculo"]
     dec, por_inc = avaliar_decisoes(test, {k: estr[k] for k in ordem})
     melhor = min(modelos, key=lambda n: tab.set_index("modelo").loc[n, "RMSE"])
-    ganho = por_inc[melhor] - por_inc["Baseline Gulosa"]
-    ic = bootstrap_ic(ganho.values)
+    ganhos = {b: por_inc[melhor] - por_inc[b] for b in ("Baseline Gulosa", "Perturbação Mínima")}
+    ics = {b: bootstrap_ic(g.values) for b, g in ganhos.items()}
     stat = {n: wilcoxon(por_inc[melhor], por_inc[n]).pvalue for n in
-            ["Baseline Gulosa", "Aleatória", "Menor sala que cabe"]}
+            ["Baseline Gulosa", "Aleatória", "Menor sala que cabe", "Perturbação Mínima"]}
     dec["p_wilcoxon_vs_" + melhor.replace(" ", "")] = dec["estrategia"].map(stat)
 
     tab.to_csv(config.RESULTS_FILE, index=False, float_format="%.4f")
     dec.to_csv(config.DECISION_RESULTS_FILE, index=False, float_format="%.4g")
+    import sklearn
     joblib.dump({"modelo": modelos[melhor], "nome": melhor, "features": config.FEATURES,
-                 "limiar_viavel": config.LIMIAR_VIAVEL, "params": (rf if melhor == "Random Forest" else xg).best_params_},
+                 "limiar_viavel": config.LIMIAR_VIAVEL, "params": (rf if melhor == "Random Forest" else xg).best_params_,
+                 "versoes": {"scikit-learn": sklearn.__version__, "xgboost": xgb.__version__,
+                             "numpy": np.__version__}},
                 config.MODEL_FILE)
     print(f"\nMelhor modelo: {melhor} -> {config.MODEL_FILE}")
 
     # ---------------- Figuras ----------------
     # 1) Matrizes de confusão
-    nomes_cm = ["Baseline Gulosa", "Random Forest", "XGBoost"]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.8))
+    nomes_cm = ["Baseline Gulosa", "Perturbação Mínima", "Random Forest", "XGBoost"]
+    fig, axes = plt.subplots(1, 4, figsize=(16, 3.8))
     for ax, n in zip(axes, nomes_cm):
         cm = cms[n]
         ax.imshow(cm, cmap=SEQ)
@@ -197,13 +205,15 @@ def main():
     axes[1].grid(axis="y", visible=False); axes[1].invert_yaxis()
     salvar(fig, config.FIG_DIR, "res_04_decisao_estrategias.png")
 
-    # 5) Ganho pareado ML - Gulosa por incidente
-    fig, ax = plt.subplots(figsize=(7, 4))
-    ax.hist(ganho, bins=50, color=AZUL, edgecolor="white", linewidth=0.5)
-    ax.axvline(0, color=TEXTO2, lw=1)
-    ax.axvline(ganho.mean(), color=CORES["Baseline Gulosa"], ls="--", lw=1.5)
-    ax.set(title=f"Ganho por incidente: {melhor} − Gulosa (média {ganho.mean():+.1f}, "
-                 f"IC95% [{ic[0]:+.1f}, {ic[1]:+.1f}])", xlabel="Δ score realizado", ylabel="incidentes")
+    # 5) Ganho pareado ML - baselines por incidente
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4), sharey=True)
+    for ax, (b, g) in zip(axes, ganhos.items()):
+        ic = ics[b]
+        ax.hist(g, bins=50, color=AZUL, edgecolor="white", linewidth=0.5)
+        ax.axvline(0, color=TEXTO2, lw=1)
+        ax.axvline(g.mean(), color=CORES[b], ls="--", lw=1.5)
+        ax.set(title=f"{melhor} − {b}\nmédia {g.mean():+.1f}, IC95% [{ic[0]:+.1f}, {ic[1]:+.1f}]",
+               xlabel="Δ score realizado por incidente", ylabel="incidentes")
     salvar(fig, config.FIG_DIR, "res_05_ganho_pareado.png")
 
     # 6) Importância (contribuições SHAP nativas do XGBoost)
@@ -233,8 +243,9 @@ def main():
     print(tab.round(4).to_string(index=False))
     print("\n=== Qualidade da decisão (teste, por incidente) ===")
     print(dec.round(4).to_string(index=False))
-    print(f"\nGanho médio {melhor} vs Gulosa: {ganho.mean():+.2f} pts (IC95% {ic.round(2)}); "
-          f"vence em {(ganho > 0).mean():.1%}, empata em {(ganho == 0).mean():.1%} dos incidentes")
+    for b, g in ganhos.items():
+        print(f"Ganho médio {melhor} vs {b}: {g.mean():+.2f} pts (IC95% {ics[b].round(2)}); "
+              f"vence em {(g > 0).mean():.1%}, empata em {(g == 0).mean():.1%} dos incidentes")
 
 
 if __name__ == "__main__":

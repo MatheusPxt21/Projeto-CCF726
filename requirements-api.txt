@@ -1,0 +1,12 @@
+# Dependências mínimas da API em produção (imagem Docker).
+# Versões FIXAS iguais às do treino: modelos serializados com joblib podem
+# falhar ou mudar de comportamento entre versões do scikit-learn/numpy.
+numpy==2.5.3
+pandas==3.0.6
+scikit-learn==1.9.1
+scipy==1.18.1
+joblib==1.6.0
+xgboost-cpu==3.4.1
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
