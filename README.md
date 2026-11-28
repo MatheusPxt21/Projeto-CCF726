@@ -42,7 +42,8 @@ Este projeto desenvolve um **motor de recomendação e predição orientado a da
 4. **Modelagem Supervisionada e Persistência:**
    - **Random Forest** e **XGBoost** (regressão do score).
    - Split 80/20 **agrupado por incidente** e `RandomizedSearchCV` com `GroupKFold(5)`.
-   - Persistência do melhor modelo via `joblib`.
+   - Modelo final escolhido pelo RMSE da validação cruzada (o teste não entra na escolha) e
+     persistido via `joblib`, junto com hiperparâmetros, limiar e versões das bibliotecas.
 
 5. **Validação vs. Baselines:**
    - **Avaliação por candidato:** RMSE, MAE, R² e, pelo limiar, Acurácia, Precisão, Recall,
@@ -68,13 +69,17 @@ Este projeto desenvolve um **motor de recomendação e predição orientado a da
 
 ## 📈 Principais Resultados (conjunto de teste)
 
-| Modelo | RMSE | MAE | R² | F1 (conflito crítico) |
-|---|---|---|---|---|
-| Média (Dummy) | 26,27 | 19,73 | −0,01 | 0,000 |
-| Regras manuais (v1) | 21,69 | 15,98 | 0,31 | 0,713 |
-| Perturbação Mínima (restrição de capacidade) | — | — | — | 0,559 |
-| **Random Forest** | **11,40** | **8,18** | **0,81** | **0,813** |
-| XGBoost | 11,41 | 8,23 | 0,81 | 0,813 |
+O modelo final é escolhido **só pelo RMSE da validação cruzada** (GroupKFold no treino). O
+conjunto de teste não participa de nenhuma escolha. O XGBoost foi o selecionado e é o modelo
+persistido e servido pela API.
+
+| Modelo | RMSE-CV (treino) | RMSE | MAE | R² | F1 (conflito crítico) |
+|---|---|---|---|---|---|
+| Média (Dummy) | — | 26,27 | 19,73 | −0,01 | 0,000 |
+| Regras manuais (v1) | — | 21,69 | 15,98 | 0,31 | 0,713 |
+| Perturbação Mínima (restrição de capacidade) | — | — | — | — | 0,559 |
+| Random Forest | 11,33 | 11,40 | 8,18 | 0,81 | 0,813 |
+| **XGBoost (selecionado)** | **11,20** | 11,41 | 8,23 | 0,81 | 0,813 |
 
 | Estratégia (500 incidentes) | Score médio da escolha | % com conflito crítico |
 |---|---|---|
@@ -82,15 +87,43 @@ Este projeto desenvolve um **motor de recomendação e predição orientado a da
 | Baseline Gulosa | 67,7 | 31,4% |
 | Menor sala que cabe | 77,9 | 16,0% |
 | Perturbação Mínima (Müller et al., 2005) | 84,0 | 7,8% |
-| **Random Forest** | **91,4** | **0,0%** |
+| Random Forest | 91,4 | 0,0% |
+| **XGBoost (selecionado)** | **91,3** | **0,2%** |
 | Oráculo (teto) | 94,2 | 0,0% |
 
-Ganho do Random Forest por incidente (Wilcoxon p < 0,001 nos dois casos):
-- sobre a **Perturbação Mínima** (baseline da literatura): **+7,4 pontos** (IC 95% [+6,0; +8,8]);
-- sobre a **Baseline Gulosa**: **+23,7 pontos** (IC 95% [+21,2; +26,3]).
+Ganho do XGBoost por incidente (Wilcoxon p < 0,001 nos dois casos):
+- sobre a **Perturbação Mínima** (baseline da literatura): **+7,3 pontos** (IC 95% [+6,0; +8,7]);
+- sobre a **Baseline Gulosa**: **+23,6 pontos** (IC 95% [+21,1; +26,2]).
 
 > Referência da baseline: T. Müller, H. Rudová, R. Barták. *Minimal Perturbation Problem in Course
 > Timetabling*. PATAT 2004, LNCS 3616, pp. 126–146. Springer, 2005. DOI: 10.1007/11593577_8.
+
+### Robustez e generalização (`python -m src.analysis.robustez`)
+
+Os hiperparâmetros ficam fixos nos do tuning principal; não há novo tuning em cada cenário.
+
+- **Eventos nunca vistos (leave-one-event-out):** o modelo é treinado sem um evento e testado
+  nele. O XGBoost supera a Perturbação Mínima nos **8 de 8** eventos, por +1,5 a +9,1 pontos,
+  com R² entre 0,62 (SBRC) e 0,84 (Manna). Figura: `rob_01_loeo.png`.
+- **5 sementes** (dataset, split e modelo regenerados): R² = 0,801 ± 0,006, F1 = 0,800 ± 0,006 e
+  ganho sobre a Perturbação Mínima de **+5,9 ± 1,0** pontos. A semente 42 (+7,3) fica no topo
+  da faixa, por isso o artigo deve reportar a média.
+- **Ruído do simulador** (σ = 0, 4, 8, 12): o R² cai de 0,83 para 0,70, mas o ganho na decisão
+  sobre a Perturbação Mínima fica estável (+7,1 a +7,4). Mesmo sem ruído (σ = 0) o R² não passa de
+  0,83, porque o restante vem das variáveis latentes que o modelo não observa. Isso mostra que o
+  alvo não é função determinística das features. Figura: `rob_02_ruido.png`.
+- **Limiar de viabilidade** (50, 60, 70): F1 do XGBoost entre 0,79 e 0,82, contra 0,50 a 0,62 da
+  Perturbação Mínima.
+
+### Latência em produção (`python -m src.analysis.latencia`)
+
+| Ambiente (100 requisições, 63 opções avaliadas) | p50 | p95 | Tempo no servidor (p50) |
+|---|---|---|---|
+| Em processo (sem HTTP) | 11,7 ms | 24,3 ms | — |
+| API local (FastAPI) | 31,4 ms | 38,9 ms | 12,9 ms |
+| AWS EC2 t3.small (cliente no Brasil, us-east-1) | 286,9 ms | 310,1 ms | 17,0 ms |
+
+Na AWS, quase todo o tempo é latência de rede. A inferência em si leva cerca de 17 ms.
 
 ---
 
@@ -123,7 +156,10 @@ Projeto-CCF726/
 │   │   └── recommend.py                   <- CLI de recomendação
 │   ├── api/app.py                         <- API REST (FastAPI): /saude, /modelo, /recomendar
 │   ├── deploy/aws_deploy.py               <- Implantação na AWS (ECR + EC2)
-│   ├── analysis/v1_vs_v2.py               <- Comparação do alvo v1 (degenerado) × v2
+│   ├── analysis/
+│   │   ├── v1_vs_v2.py                    <- Comparação do alvo v1 (degenerado) × v2
+│   │   ├── robustez.py                    <- Leave-one-event-out, sementes, ruído e limiar
+│   │   └── latencia.py                    <- Latência da recomendação (processo, API local, AWS)
 │   ├── legacy/feature_engineering_v1.py   <- Código v1 arquivado (apenas registro)
 │   └── utils/
 │       ├── s3_client.py                   <- Cliente AWS S3 (credenciais temporárias)
@@ -171,6 +207,8 @@ ignorado com um aviso e o pipeline local continua normalmente.
 | 3. EDA | `python -m src.preprocessing.eda_visualizations` | `docs/figures/eda_*.png` | ~10 s |
 | 4. Modelos e validação | `python -m src.models.train_evaluate` | `docs/resultados_*.csv`, `docs/figures/res_*.png`, `models/best_relocation_model.joblib` | ~9 min |
 | 5. Comparação v1 × v2 (opcional) | `python -m src.analysis.v1_vs_v2` | `docs/figures/hist_00_alvo_v1_vs_v2.png` | ~10 s |
+| 6. Robustez | `python -m src.analysis.robustez` | `docs/robustez_*.csv`, `docs/figures/rob_*.png` | ~3 min |
+| 7. Latência | `python -m src.analysis.latencia` | `docs/resultados_latencia.csv` | ~10 s |
 
 Todas as etapas usam `random_state = 42`, portanto os resultados são reprodutíveis.
 
