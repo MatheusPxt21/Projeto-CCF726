@@ -12,6 +12,7 @@ CORES = {
     "Baseline Gulosa": "#eb6834",
     "Aleatória": "#eda100",
     "Menor sala que cabe": "#e87ba4",
+    "Perturbação Mínima": "#8a5cd1",
     "Random Forest": "#1baf7a",
     "XGBoost": "#2a78d6",
     "Oráculo": "#52514e",
