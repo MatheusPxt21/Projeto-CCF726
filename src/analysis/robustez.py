@@ -165,16 +165,16 @@ def fig_loeo(res: pd.DataFrame, melhor: str):
     res = res.sort_values("incidentes_teste", ascending=False)
     x = np.arange(len(res))
     w = 0.8 / len(est)
-    fig, ax = plt.subplots(figsize=(12, 4.6))
+    # Tamanho pensado para a largura de texto do artigo SBC (~16 cm): fontes legíveis após a redução
+    fig, ax = plt.subplots(figsize=(8, 2.9))
     for k, e in enumerate(est):
         ax.bar(x + k * w - 0.4 + w / 2, res[f"score_{CURTO[e]}"], w * 0.92, color=CORES[e], label=e)
-    rotulos = [f"{textwrap.fill(ev, 16)}\n({n} inc., R²={r2:.2f})" for ev, n, r2 in
-               zip(res["evento"], res["incidentes_teste"], res[f"r2_{CURTO[melhor]}"])]
-    ax.set_xticks(x, rotulos, fontsize=7.5)
-    ax.set(ylabel="score realizado médio", ylim=(0, 105),
-           title=f"Generalização para eventos não vistos (leave-one-event-out) — {melhor}")
+    rotulos = [f"{textwrap.fill(ev, 13)}\nn={n}\nR²={r2:.2f}".replace(f"{r2:.2f}", f"{r2:.2f}".replace(".", ","))
+               for ev, n, r2 in zip(res["evento"], res["incidentes_teste"], res[f"r2_{CURTO[melhor]}"])]
+    ax.set_xticks(x, rotulos, fontsize=7)
+    ax.set(ylabel="score realizado médio", ylim=(0, 118), yticks=range(0, 101, 20))
     ax.grid(axis="x", visible=False)
-    ax.legend(ncol=4, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.28))
+    ax.legend(ncol=4, fontsize=7.5, loc="upper center", frameon=False)
     salvar(fig, config.FIG_DIR, "rob_01_loeo.png")
 
 
