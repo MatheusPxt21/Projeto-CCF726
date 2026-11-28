@@ -155,7 +155,10 @@ def _atratividade(t: int, pref_tarde: float) -> float:
     return f
 
 
-def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int) -> list[dict]:
+def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int,
+                     ruido_sd: float = 4.0) -> list[dict]:
+    """Gera `n_incidentes` x `k` candidatos. `ruido_sd` é o desvio padrão do ruído
+    gaussiano final do score (4,0 no dataset principal; variado na análise de robustez)."""
     rng = np.random.default_rng(seed)
     chaves = sorted(grades)
     linhas: list[dict] = []
@@ -227,7 +230,7 @@ def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int) -> list
             pen_perda = 30 * (1 - retencao)
             pen_fluxo = 10 * densidade * rng.lognormal(0, 0.3) + 4 * pico
             score = 100 - (pen_lotacao + pen_ociosa + pen_trilha + pen_perda + pen_fluxo)
-            score += rng.normal(0, 4)
+            score += rng.normal(0, ruido_sd)
 
             linhas.append({
                 "incidente_id": inc_id,
