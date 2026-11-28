@@ -1,0 +1,100 @@
+{
+  "grade": [
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "09:00",
+      "horario_fim": "10:00",
+      "sala": "Auditório Ipioca",
+      "capacidade_sala": 150,
+      "trilha": "Sessão Técnica",
+      "atividade": "Sessão Técnica 04 - Análise de Dados Educacionais",
+      "participantes_estimados": 85
+    },
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "09:00",
+      "horario_fim": "10:00",
+      "sala": "Auditório Umbu",
+      "capacidade_sala": 80,
+      "trilha": "Sessão Técnica",
+      "atividade": "Sessão Técnica 05 - Atração de Talentos Femininos",
+      "participantes_estimados": 60
+    },
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "10:00",
+      "horario_fim": "10:40",
+      "sala": "Auditório Ipioca",
+      "capacidade_sala": 150,
+      "trilha": "Mesa Redonda",
+      "atividade": "Mesa Redonda: Entrar é só o começo: quem segura a porta?",
+      "participantes_estimados": 135
+    },
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "10:40",
+      "horario_fim": "12:00",
+      "sala": "Auditório Ipioca",
+      "capacidade_sala": 150,
+      "trilha": "Sessão Técnica",
+      "atividade": "Sessão Técnica 06 - Inclusão e Acessibilidade",
+      "participantes_estimados": 90
+    },
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "10:40",
+      "horario_fim": "12:00",
+      "sala": "Auditório Umbu",
+      "capacidade_sala": 80,
+      "trilha": "Sessão Técnica",
+      "atividade": "Sessão Técnica 07 - Análise de Dados no Mercado",
+      "participantes_estimados": 75
+    },
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "16:00",
+      "horario_fim": "16:45",
+      "sala": "Auditório Ipioca",
+      "capacidade_sala": 150,
+      "trilha": "Mesa Redonda",
+      "atividade": "Mesa Redonda: Interseccionalidade em Lideranças",
+      "participantes_estimados": 120
+    },
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "16:45",
+      "horario_fim": "18:00",
+      "sala": "Auditório Ipioca",
+      "capacidade_sala": 150,
+      "trilha": "Sessão Técnica",
+      "atividade": "Sessão Técnica 08 - Relatos e Intervenções",
+      "participantes_estimados": 80
+    },
+    {
+      "evento": "CSBC - WIT 2025",
+      "data": "2025-07-24",
+      "horario_inicio": "16:45",
+      "horario_fim": "18:00",
+      "sala": "Auditório Umbu",
+      "capacidade_sala": 80,
+      "trilha": "Sessão Técnica",
+      "atividade": "Sessão Técnica 09 - Inovação e Sociedade",
+      "participantes_estimados": 70
+    }
+  ],
+  "atividade": "Sessão Técnica 06 - Inclusão e Acessibilidade",
+  "tipo": "saturacao",
+  "participantes": 140,
+  "salas_extras": {
+    "Anfiteatro Central": 180,
+    "Sala Seminários A": 60
+  },
+  "top_k": 5
+}
