@@ -49,12 +49,20 @@ Este projeto desenvolve um **motor de recomendação e predição orientado a da
      F1 e Matriz de Confusão.
    - **Avaliação da decisão por incidente:** cada estratégia escolhe uma opção, e mede-se o score
      realizado dessa escolha. Estratégias comparadas:
+     - **Perturbação Mínima** — baseline da literatura, adaptada do *Minimal Perturbation
+       Problem* (Müller, Rudová & Barták, 2005): respeita a restrição forte de capacidade e
+       escolhe a opção mais próxima da alocação original (menor deslocamento; prefere a mesma sala);
      - **Baseline Gulosa** (primeiro horário livre em ordem cronológica);
      - Aleatória;
      - Menor sala que cabe;
      - Modelo de ML;
      - Oráculo (teto teórico).
    - Teste de Wilcoxon pareado e IC 95% por bootstrap.
+
+6. **Implantação (produção):** o modelo persistido é servido por uma API REST (FastAPI) e por
+   uma CLI. Os atributos são calculados pela **mesma função** usada no treino, o que evita
+   divergência entre treino e produção (*training/serving skew*). Isso é verificado por teste
+   automatizado.
 
 ---
 
@@ -64,6 +72,7 @@ Este projeto desenvolve um **motor de recomendação e predição orientado a da
 |---|---|---|---|---|
 | Média (Dummy) | 26,27 | 19,73 | −0,01 | 0,000 |
 | Regras manuais (v1) | 21,69 | 15,98 | 0,31 | 0,713 |
+| Perturbação Mínima (restrição de capacidade) | — | — | — | 0,559 |
 | **Random Forest** | **11,40** | **8,18** | **0,81** | **0,813** |
 | XGBoost | 11,41 | 8,23 | 0,81 | 0,813 |
 
@@ -72,11 +81,16 @@ Este projeto desenvolve um **motor de recomendação e predição orientado a da
 | Aleatória | 66,9 | 29,2% |
 | Baseline Gulosa | 67,7 | 31,4% |
 | Menor sala que cabe | 77,9 | 16,0% |
+| Perturbação Mínima (Müller et al., 2005) | 84,0 | 7,8% |
 | **Random Forest** | **91,4** | **0,0%** |
 | Oráculo (teto) | 94,2 | 0,0% |
 
-Ganho do Random Forest sobre a Baseline Gulosa: **+23,7 pontos** por incidente
-(IC 95% [+21,2; +26,3]; Wilcoxon p < 0,001).
+Ganho do Random Forest por incidente (Wilcoxon p < 0,001 nos dois casos):
+- sobre a **Perturbação Mínima** (baseline da literatura): **+7,4 pontos** (IC 95% [+6,0; +8,8]);
+- sobre a **Baseline Gulosa**: **+23,7 pontos** (IC 95% [+21,2; +26,3]).
+
+> Referência da baseline: T. Müller, H. Rudová, R. Barták. *Minimal Perturbation Problem in Course
+> Timetabling*. PATAT 2004, LNCS 3616, pp. 126–146. Springer, 2005. DOI: 10.1007/11593577_8.
 
 ---
 
@@ -102,13 +116,20 @@ Projeto-CCF726/
 │   ├── preprocessing/
 │   │   ├── feature_engineering.py         <- Gera o dataset processado
 │   │   └── eda_visualizations.py          <- Figuras exploratórias
-│   ├── baseline/greedy_baseline.py        <- Baseline Gulosa e estratégias de referência
+│   ├── baseline/greedy_baseline.py        <- Perturbação Mínima, Gulosa e estratégias de referência
 │   ├── models/train_evaluate.py           <- Tuning, avaliação, figuras e persistência
+│   ├── inference/
+│   │   ├── recommender.py                 <- Carrega o modelo e ranqueia as opções de um imprevisto
+│   │   └── recommend.py                   <- CLI de recomendação
+│   ├── api/app.py                         <- API REST (FastAPI): /saude, /modelo, /recomendar
 │   ├── analysis/v1_vs_v2.py               <- Comparação do alvo v1 (degenerado) × v2
 │   ├── legacy/feature_engineering_v1.py   <- Código v1 arquivado (apenas registro)
 │   └── utils/
 │       ├── s3_client.py                   <- Cliente AWS S3 (credenciais temporárias)
 │       └── plot_style.py                  <- Estilo padrão dos gráficos
+├── tests/test_inferencia.py               <- Consistência treino/produção e contrato da API
+├── exemplos/requisicao_saturacao.json     <- Corpo de exemplo para POST /recomendar
+├── Dockerfile                             <- Imagem da API
 ├── requirements.txt
 ├── .env                                   <- Credenciais AWS (não versionado)
 └── README.md
@@ -151,6 +172,53 @@ ignorado com um aviso e o pipeline local continua normalmente.
 | 5. Comparação v1 × v2 (opcional) | `python -m src.analysis.v1_vs_v2` | `docs/figures/hist_00_alvo_v1_vs_v2.png` | ~10 s |
 
 Todas as etapas usam `random_state = 42`, portanto os resultados são reprodutíveis.
+
+---
+
+## 🛰️ Modelo em Produção
+
+Pré-requisito: `models/best_relocation_model.joblib`, gerado pelo passo 4 do pipeline.
+
+### CLI
+
+```bash
+# Sessão superlotada no WIT/CSBC 2025: o público subiu para 140, e há duas salas extras livres
+python -m src.inference.recommend --evento "CSBC - WIT 2025" --data 2025-07-24 \
+    --atividade "Sessão Técnica 06" --tipo saturacao --participantes 140 \
+    --sala-extra "Anfiteatro Central=180" --sala-extra "Sala Seminários A=60"
+```
+
+A saída mostra o ranking das opções livres pelo score previsto, a recomendação final e a
+posição das escolhas da Baseline Gulosa e da Perturbação Mínima nesse ranking.
+
+### API REST
+
+```bash
+uvicorn src.api.app:app --port 8000
+# Documentação interativa: http://localhost:8000/docs
+curl -X POST localhost:8000/recomendar -H "Content-Type: application/json" \
+     --data-binary @exemplos/requisicao_saturacao.json
+```
+
+| Rota | Descrição |
+|---|---|
+| `GET /saude` | Verificação de vida (modelo carregado?) |
+| `GET /modelo` | Algoritmo, atributos, limiar, hiperparâmetros e versões das bibliotecas de treino |
+| `POST /recomendar` | Recebe a grade do dia, a atividade afetada, o tipo de imprevisto (`atraso`, `choque_sala`, `saturacao`) e, opcionalmente, o público atualizado e salas extras. Devolve o ranking `top_k` |
+
+Docker: `docker build -t realocacao-api .` e depois `docker run --rm -p 8000:8000 realocacao-api`.
+A imagem instala só o `requirements-api.txt`, com as versões **fixas** usadas no treino, porque
+um `.joblib` pode quebrar quando a versão do scikit-learn muda. Ela roda sem root e tem
+*healthcheck* em `/saude`. O `.env` fica fora da imagem por causa do `.dockerignore`.
+
+### Testes
+
+```bash
+python -m pytest -q
+```
+
+Os testes conferem que os atributos calculados na inferência são idênticos aos do dataset de
+treino e validam as rotas e as entradas inválidas da API.
 
 ---
 
