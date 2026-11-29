@@ -153,7 +153,8 @@ Projeto-CCF726/
 │   ├── models/train_evaluate.py           <- Tuning, avaliação, figuras e persistência
 │   ├── inference/
 │   │   ├── recommender.py                 <- Carrega o modelo e ranqueia as opções de um imprevisto
-│   │   └── recommend.py                   <- CLI de recomendação
+│   │   ├── recommend.py                   <- CLI de recomendação
+│   │   └── demo.py                        <- Demonstração com cenários prontos
 │   ├── api/app.py                         <- API REST (FastAPI): /saude, /modelo, /recomendar
 │   ├── deploy/aws_deploy.py               <- Implantação na AWS (ECR + EC2)
 │   ├── analysis/
@@ -165,7 +166,10 @@ Projeto-CCF726/
 │       ├── s3_client.py                   <- Cliente AWS S3 (credenciais temporárias)
 │       └── plot_style.py                  <- Estilo padrão dos gráficos
 ├── tests/test_inferencia.py               <- Consistência treino/produção e contrato da API
-├── exemplos/requisicao_saturacao.json     <- Corpo de exemplo para POST /recomendar
+├── exemplos/
+│   ├── requisicao_saturacao.json          <- Corpo de exemplo para POST /recomendar
+│   └── cenarios/                          <- Cenários prontos da demonstração
+├── demo.bat                               <- Atalho da demonstração (Windows)
 ├── Dockerfile                             <- Imagem da API
 ├── requirements.txt
 ├── .env                                   <- Credenciais AWS (não versionado)
@@ -184,6 +188,10 @@ python -m venv venv
 source venv/bin/activate         # Linux/macOS
 pip install -r requirements.txt
 ```
+
+> **PowerShell:** se o `Activate.ps1` for bloqueado pela política de execução do Windows, não é
+> preciso ativar o venv: troque `python` por `.\venv\Scripts\python.exe` nos comandos. Sem isso,
+> o `python` do sistema é usado e aparece `ModuleNotFoundError`.
 
 ### Variáveis de Ambiente (`.env`)
 
@@ -217,6 +225,26 @@ Todas as etapas usam `random_state = 42`, portanto os resultados são reprodutí
 ## 🛰️ Modelo em Produção
 
 Pré-requisito: `models/best_relocation_model.joblib`, gerado pelo passo 4 do pipeline.
+
+### Demonstração automática (Windows)
+
+```powershell
+.\demo.bat
+```
+
+Lê cenários prontos de `exemplos/cenarios/` (problema na sala, atraso e superlotação, montados
+sobre grades reais do WIT/CSBC 2025; os imprevistos e as salas extras são hipotéticos). Para cada
+um, mostra a grade do dia, a tabela de scores e a decisão. Não precisa ativar o venv.
+
+| Comando | O que faz |
+|---|---|
+| `.\demo.bat 1` | Só o cenário 1 |
+| `.\demo.bat caminho\meu_cenario.json` | Um arquivo próprio, no mesmo formato |
+| `.\demo.bat 1 --completa` | Todas as opções na tabela |
+| `.\demo.bat 1 --api http://<IP>` | Usa a API (local ou na AWS) em vez do modelo local |
+
+Os scores da tela são **previstos** pelo modelo, então a escolha dele sempre tem o maior valor.
+A comparação de desempenho usa o score **realizado** no simulador (`docs/resultados_decisao.csv`).
 
 ### CLI
 
