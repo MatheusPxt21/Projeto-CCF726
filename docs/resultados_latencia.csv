@@ -1,0 +1,4 @@
+ambiente,n,media_ms,p50_ms,p95_ms,max_ms,servidor_p50_ms,servidor_p95_ms
+processo,100,12.68,11.70,24.34,29.24,,
+API local,100,30.56,31.39,38.93,45.43,12.91,16.87
+AWS EC2,100,292.56,286.89,310.14,315.73,17.02,17.99

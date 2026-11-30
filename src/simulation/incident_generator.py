@@ -45,27 +45,95 @@ def _trilha(e: dict) -> str:
     return e["trilha"]
 
 
+def normalizar_sessao(e: dict) -> dict | None:
+    """Converte uma sessão no formato de `eventos_base_reais.json` para o formato interno.
+
+    Retorna None se os horários forem inválidos. Usada tanto na geração do dataset
+    quanto na inferência (src/inference), garantindo o mesmo pré-processamento.
+    """
+    try:
+        ini, fim = _min(e["horario_inicio"]), _min(e["horario_fim"])
+    except Exception:
+        return None
+    if fim <= ini:
+        return None
+    return {
+        "sala": e["sala"].split("\n")[0][:40].strip(),
+        "cap": int(e.get("capacidade_sala") or 100),
+        "trilha": _trilha(e),
+        "ini": ini, "fim": fim,
+        "publico": int(e.get("participantes_estimados") or 50),
+        "atividade": e["atividade"], "fonte": e.get("fonte", "curado"),
+    }
+
+
 def carregar_grades(path: str) -> dict:
     """Agrupa as sessões reais por (evento, data) -> lista de sessões normalizadas."""
     with open(path, encoding="utf-8") as f:
         base = json.load(f)
     grades = defaultdict(list)
     for e in base:
-        try:
-            ini, fim = _min(e["horario_inicio"]), _min(e["horario_fim"])
-        except Exception:
-            continue
-        if fim <= ini:
-            continue
-        grades[(e["evento"], e["data"])].append({
-            "sala": e["sala"].split("\n")[0][:40].strip(),
-            "cap": int(e.get("capacidade_sala") or 100),
-            "trilha": _trilha(e),
-            "ini": ini, "fim": fim,
-            "publico": int(e.get("participantes_estimados") or 50),
-            "atividade": e["atividade"], "fonte": e.get("fonte", "curado"),
-        })
+        s = normalizar_sessao(e)
+        if s is not None:
+            grades[(e["evento"], e["data"])].append(s)
     return dict(grades)
+
+
+def listar_opcoes_livres(alvo: dict, outras: list[dict], salas: dict[str, int],
+                         tipo: str) -> list[tuple[str, int, int]]:
+    """Enumera as opções (sala, capacidade, início em min) livres para realocar `alvo`.
+
+    Restrições do tipo de imprevisto:
+      * atraso: não é possível antecipar a sessão;
+      * choque_sala: a sala original está indisponível;
+      * em todos os casos, o slot original (sala e horário) é descartado.
+    """
+    dur = alvo["fim"] - alvo["ini"]
+    opcoes = []
+    for sala, cap in salas.items():
+        ocupado = [(s["ini"], s["fim"]) for s in outras if s["sala"] == sala]
+        for t in range(DIA_INI, DIA_FIM - dur + 1, PASSO):
+            if tipo == "atraso" and t < alvo["ini"]:
+                continue  # atraso: não dá para antecipar
+            if sala == alvo["sala"] and t == alvo["ini"]:
+                continue  # o slot original é justamente o que falhou
+            if tipo == "choque_sala" and sala == alvo["sala"]:
+                continue  # sala original indisponível
+            if any(max(t, a) < min(t + dur, b) for a, b in ocupado):
+                continue
+            opcoes.append((sala, cap, t))
+    return opcoes
+
+
+def concorrentes(outras: list[dict], t: int, dur: int) -> list[dict]:
+    """Sessões da grade que se sobrepõem ao intervalo [t, t + dur)."""
+    return [s for s in outras if max(t, s["ini"]) < min(t + dur, s["fim"])]
+
+
+def atributos_candidato(alvo: dict, outras: list[dict], sala: str, cap: int, t: int,
+                        demanda: int, n_salas: int, tipo: str) -> dict:
+    """Atributos OBSERVÁVEIS de uma opção candidata (os mesmos de config.FEATURES).
+
+    Função única para treino e produção: evita divergência entre o que o modelo
+    viu no treinamento e o que recebe em inferência (training/serving skew).
+    """
+    dur = alvo["fim"] - alvo["ini"]
+    conc = concorrentes(outras, t, dur)
+    mesma = [s for s in conc if s["trilha"] == alvo["trilha"]]
+    return {
+        "duracao_minutos": dur,
+        "capacidade_sala": cap,
+        "participantes_estimados": demanda,
+        "fator_ocupacao_sala": round(demanda / cap, 3),
+        "indice_sobreposicao_trilha": len(mesma),
+        "sessoes_concorrentes": len(conc),
+        "densidade_bloco": round(len(conc) / n_salas, 3),
+        "horario_pico": int((10 * 60 <= t < 12 * 60) or (14 * 60 <= t < 16 * 60)),
+        "hora_inicio_min": t,
+        "deslocamento_minutos": abs(t - alvo["ini"]),
+        "mesma_sala": int(sala == alvo["sala"]),
+        "tipo_cenario_cod": TIPOS[tipo],
+    }
 
 
 def _afinidade(t1: str, t2: str, seed: int) -> float:
@@ -87,7 +155,10 @@ def _atratividade(t: int, pref_tarde: float) -> float:
     return f
 
 
-def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int) -> list[dict]:
+def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int,
+                     ruido_sd: float = 4.0) -> list[dict]:
+    """Gera `n_incidentes` x `k` candidatos. `ruido_sd` é o desvio padrão do ruído
+    gaussiano final do score (4,0 no dataset principal; variado na análise de robustez)."""
     rng = np.random.default_rng(seed)
     chaves = sorted(grades)
     linhas: list[dict] = []
@@ -124,19 +195,7 @@ def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int) -> list
         n_salas = len(salas_evento)
 
         # Enumera todas as opções (sala, início) livres na grade real
-        opcoes = []
-        for sala, cap in salas_evento.items():
-            ocupado = [(s["ini"], s["fim"]) for s in outras if s["sala"] == sala]
-            for t in range(DIA_INI, DIA_FIM - dur + 1, PASSO):
-                if tipo == "atraso" and t < alvo["ini"]:
-                    continue  # atraso: não dá para antecipar
-                if sala == alvo["sala"] and t == alvo["ini"]:
-                    continue  # o slot original é justamente o que falhou
-                if tipo == "choque_sala" and sala == alvo["sala"]:
-                    continue  # sala original indisponível
-                if any(max(t, a) < min(t + dur, b) for a, b in ocupado):
-                    continue
-                opcoes.append((sala, cap, t))
+        opcoes = listar_opcoes_livres(alvo, outras, salas_evento, tipo)
         if len(opcoes) < k:
             continue
         escolhidas = rng.choice(len(opcoes), size=k, replace=False)
@@ -150,11 +209,11 @@ def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int) -> list
 
         for j in escolhidas:
             sala, cap, t = opcoes[j]
-            conc = [s for s in outras if max(t, s["ini"]) < min(t + dur, s["fim"])]
-            mesma = [s for s in conc if s["trilha"] == alvo["trilha"]]
-            desloc = abs(t - alvo["ini"])
-            pico = int((10 * 60 <= t < 12 * 60) or (14 * 60 <= t < 16 * 60))
-            densidade = len(conc) / n_salas
+            feats = atributos_candidato(alvo, outras, sala, cap, t, demanda, n_salas, tipo)
+            conc = concorrentes(outras, t, dur)
+            desloc = feats["deslocamento_minutos"]
+            pico = feats["horario_pico"]
+            densidade = len(conc) / n_salas  # sem arredondamento, como no simulador original
 
             # ----- Simulador de impacto (latente) -----
             retencao = np.exp(-sens_desloc * desloc / 60)
@@ -171,29 +230,29 @@ def gerar_incidentes(grades: dict, n_incidentes: int, k: int, seed: int) -> list
             pen_perda = 30 * (1 - retencao)
             pen_fluxo = 10 * densidade * rng.lognormal(0, 0.3) + 4 * pico
             score = 100 - (pen_lotacao + pen_ociosa + pen_trilha + pen_perda + pen_fluxo)
-            score += rng.normal(0, 4)
+            score += rng.normal(0, ruido_sd)
 
             linhas.append({
                 "incidente_id": inc_id,
                 "evento": evento, "data": data, "fonte": alvo["fonte"],
                 "atividade": alvo["atividade"], "trilha": alvo["trilha"],
-                "tipo_cenario": tipo, "tipo_cenario_cod": TIPOS[tipo],
+                "tipo_cenario": tipo, "tipo_cenario_cod": feats["tipo_cenario_cod"],
                 "sala_original": alvo["sala"],
                 "horario_original": f"{alvo['ini'] // 60:02d}:{alvo['ini'] % 60:02d}",
                 "sala": sala,
                 "horario_inicio": f"{t // 60:02d}:{t % 60:02d}",
                 "horario_fim": f"{(t + dur) // 60:02d}:{(t + dur) % 60:02d}",
-                "duracao_minutos": dur,
-                "capacidade_sala": cap,
-                "participantes_estimados": demanda,
-                "fator_ocupacao_sala": round(demanda / cap, 3),
-                "indice_sobreposicao_trilha": len(mesma),
-                "sessoes_concorrentes": len(conc),
-                "densidade_bloco": round(densidade, 3),
+                "duracao_minutos": feats["duracao_minutos"],
+                "capacidade_sala": feats["capacidade_sala"],
+                "participantes_estimados": feats["participantes_estimados"],
+                "fator_ocupacao_sala": feats["fator_ocupacao_sala"],
+                "indice_sobreposicao_trilha": feats["indice_sobreposicao_trilha"],
+                "sessoes_concorrentes": feats["sessoes_concorrentes"],
+                "densidade_bloco": feats["densidade_bloco"],
                 "horario_pico": pico,
-                "hora_inicio_min": t,
+                "hora_inicio_min": feats["hora_inicio_min"],
                 "deslocamento_minutos": desloc,
-                "mesma_sala": int(sala == alvo["sala"]),
+                "mesma_sala": feats["mesma_sala"],
                 "score_viabilidade": float(np.clip(round(score, 2), 0, 100)),
             })
         inc_id += 1

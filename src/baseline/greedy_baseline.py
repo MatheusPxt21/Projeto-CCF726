@@ -11,6 +11,10 @@ conjunto de opções livres. A qualidade da decisão é medida pelo score REALIZ
   * Aleatória: escolhe qualquer opção livre (piso de desempenho).
   * Menor sala que cabe: heurística forte de "bom senso" (capacidade >= público,
     menor sala; empate -> mais cedo). Evita vencer apenas um espantalho.
+  * Perturbação Mínima (baseline da literatura): adaptação do *Minimal
+    Perturbation Problem* de Müller, Rudová & Barták (2005) — após uma mudança
+    no problema, busca-se uma nova solução VIÁVEL (restrições fortes) o mais
+    próxima possível da solução original. Ver `escolher_perturbacao_minima`.
   * Oráculo: melhor opção pelo score realizado (teto teórico).
   * Modelo de ML: argmax do score predito.
 
@@ -42,6 +46,42 @@ def escolher_menor_sala(df: pd.DataFrame) -> pd.Series:
     d = df.assign(_nao_cabe=(df["capacidade_sala"] < df["participantes_estimados"]).astype(int),
                   _folga=(df["capacidade_sala"] - df["participantes_estimados"]).abs(), _h=_hora(df))
     d = d.sort_values([config.GROUP, "_nao_cabe", "_folga", "_h"])
+    return d.groupby(config.GROUP).head(1).set_index(config.GROUP)["_idx"]
+
+
+def cabe_na_sala(df: pd.DataFrame) -> pd.Series:
+    """Restrição forte de capacidade usada pela Perturbação Mínima (1 = satisfeita)."""
+    return (df["capacidade_sala"] >= df["participantes_estimados"]).astype(int)
+
+
+def escolher_perturbacao_minima(df: pd.DataFrame) -> pd.Series:
+    """
+    Baseline da literatura — Problema de Perturbação Mínima (MPP).
+
+    Referência: T. Müller, H. Rudová, R. Barták. "Minimal Perturbation Problem in
+    Course Timetabling". In: Burke, E.; Trick, M. (eds.) Practice and Theory of
+    Automated Timetabling V (PATAT 2004), LNCS 3616, pp. 126–146. Springer, 2005.
+    DOI: 10.1007/11593577_8.
+
+    No MPP, quando o problema muda (aqui: um imprevisto invalida a alocação de uma
+    sessão), procura-se uma solução que respeite as restrições FORTES e que difira
+    o mínimo possível da solução original. Adaptação para uma realocação:
+      1. Restrição forte: a sala comporta o público estimado (se nenhuma opção
+         satisfaz, a restrição é relaxada e valem os critérios 2 e 3).
+         A sala/horário livres já são garantidos pelo gerador de candidatos.
+      2. Objetivo: minimizar a perturbação em relação à alocação original
+         = deslocamento em blocos de 30 min + 1 se a sala mudar.
+      3. Desempate: menor diferença absoluta entre capacidade e público e,
+         depois, mais cedo.
+    Não considera sobreposição temática, densidade do bloco nem horário de pico.
+    """
+    d = df.assign(
+        _nao_cabe=1 - cabe_na_sala(df),
+        _pert=df["deslocamento_minutos"] / 30 + (1 - df["mesma_sala"]),
+        _folga=(df["capacidade_sala"] - df["participantes_estimados"]).abs(),
+        _h=_hora(df),
+    )
+    d = d.sort_values([config.GROUP, "_nao_cabe", "_pert", "_folga", "_h"])
     return d.groupby(config.GROUP).head(1).set_index(config.GROUP)["_idx"]
 
 
@@ -84,6 +124,7 @@ def estrategias_referencia(df: pd.DataFrame) -> dict:
         "Baseline Gulosa": escolher_gulosa(df),
         "Aleatória": escolher_aleatoria(df),
         "Menor sala que cabe": escolher_menor_sala(df),
+        "Perturbação Mínima": escolher_perturbacao_minima(df),
         "Oráculo": escolher_por_score(df, config.TARGET),
     }
 
