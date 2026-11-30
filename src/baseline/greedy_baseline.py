@@ -67,11 +67,12 @@ def escolher_perturbacao_minima(df: pd.DataFrame) -> pd.Series:
     sessão), procura-se uma solução que respeite as restrições FORTES e que difira
     o mínimo possível da solução original. Adaptação para uma realocação:
       1. Restrição forte: a sala comporta o público estimado (se nenhuma opção
-         satisfaz, a restrição é relaxada e escolhe-se a de maior capacidade).
+         satisfaz, a restrição é relaxada e valem os critérios 2 e 3).
          A sala/horário livres já são garantidos pelo gerador de candidatos.
       2. Objetivo: minimizar a perturbação em relação à alocação original
          = deslocamento em blocos de 30 min + 1 se a sala mudar.
-      3. Desempate: menor folga de capacidade (best fit) e, depois, mais cedo.
+      3. Desempate: menor diferença absoluta entre capacidade e público e,
+         depois, mais cedo.
     Não considera sobreposição temática, densidade do bloco nem horário de pico.
     """
     d = df.assign(

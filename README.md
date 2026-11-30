@@ -3,6 +3,11 @@
 > **Disciplina:** CCF726 - Engenharia de Aprendizado de Máquina  
 > **Instituição:** Universidade Federal de Viçosa (UFV) – Campus Florestal  
 > **Professor:** Fabrício A. Silva  
+> **Autor:** Matheus Nascimento Peixoto
+
+📄 O artigo final está em [`VersaoFinalArtigo/`](VersaoFinalArtigo/), e a especificação do trabalho, em
+[`Projeto-CCF726-2026-02.pdf`](Projeto-CCF726-2026-02.pdf).
+
 ---
 
 ## 📌 Visão Geral do Problema
@@ -22,7 +27,9 @@ Este projeto desenvolve um **motor de recomendação e predição orientado a da
    - Base curada com **42 sessões reais** de 6 eventos acadêmicos:
      CSBC/WIT 2025, XII SECOM UFV Florestal, Manna Quantum Festival,
      Semana Acadêmica EEL-USP, XI Mostra Bioeconomia e Fórum CPAs UFPB.
-   - Fusão em uma base de **172 sessões reais** (22 grades evento × dia).
+   - Fusão em uma base de **172 sessões** (22 grades evento × dia). Nas sessões raspadas, capacidade
+     e público são valores padrão. A extração inclui pelo menos 18 atividades de apoio (como
+     *coffee break*), e alguns nomes de sala são, na verdade, nomes de trilhas ou atividades.
    - Persistência em nuvem via **Amazon S3** (AWS Academy Learner Lab).
 
 2. **Geração de Incidentes e Engenharia de Atributos:**
@@ -102,16 +109,18 @@ Ganho do XGBoost por incidente (Wilcoxon p < 0,001 nos dois casos):
 
 Os hiperparâmetros ficam fixos nos do tuning principal; não há novo tuning em cada cenário.
 
-- **Eventos nunca vistos (leave-one-event-out):** o modelo é treinado sem um evento e testado
-  nele. O XGBoost supera a Perturbação Mínima nos **8 de 8** eventos, por +1,5 a +9,1 pontos,
-  com R² entre 0,62 (SBRC) e 0,84 (Manna). Figura: `rob_01_loeo.png`.
+- **Eventos deixados de fora (leave-one-event-out):** o modelo é treinado sem um evento e testado
+  nele (os hiperparâmetros, porém, foram ajustados com incidentes de todos os eventos). O XGBoost
+  supera, em média, a Perturbação Mínima nos **8 de 8** eventos, por +1,5 a +9,1 pontos, com R²
+  entre 0,62 (SBRC) e 0,84 (Manna). Figura: `rob_01_loeo.png`.
 - **5 sementes** (dataset, split e modelo regenerados): R² = 0,801 ± 0,006, F1 = 0,800 ± 0,006 e
   ganho sobre a Perturbação Mínima de **+5,9 ± 1,0** pontos. A semente 42 (+7,3) fica no topo
-  da faixa, por isso o artigo deve reportar a média.
+  da faixa, por isso o artigo também apresenta a média das 5 sementes.
 - **Ruído do simulador** (σ = 0, 4, 8, 12): o R² cai de 0,83 para 0,70, mas o ganho na decisão
-  sobre a Perturbação Mínima fica estável (+7,1 a +7,4). Mesmo sem ruído (σ = 0) o R² não passa de
-  0,83, porque o restante vem das variáveis latentes que o modelo não observa. Isso mostra que o
-  alvo não é função determinística das features. Figura: `rob_02_ruido.png`.
+  sobre a Perturbação Mínima fica estável (+7,1 a +7,4). Mesmo sem esse ruído (σ = 0), o R² é de
+  0,83. A parte não explicada pode vir das variáveis latentes, de outra variação aleatória do
+  simulador e de limitações do modelo; o experimento não separa essas causas.
+  Figura: `rob_02_ruido.png`.
 - **Limiar de viabilidade** (50, 60, 70): F1 do XGBoost entre 0,79 e 0,82, contra 0,50 a 0,62 da
   Perturbação Mínima.
 
@@ -123,7 +132,8 @@ Os hiperparâmetros ficam fixos nos do tuning principal; não há novo tuning em
 | API local (FastAPI) | 31,4 ms | 38,9 ms | 12,9 ms |
 | AWS EC2 t3.small (cliente no Brasil, us-east-1) | 286,9 ms | 310,1 ms | 17,0 ms |
 
-Na AWS, quase todo o tempo é latência de rede. A inferência em si leva cerca de 17 ms.
+Na AWS, a requisição leva cerca de 17 ms no servidor; o restante inclui principalmente a comunicação
+pela rede. São medições sequenciais, sem teste de carga.
 
 ---
 
@@ -133,13 +143,16 @@ Na AWS, quase todo o tempo é latência de rede. A inferência em si leva cerca 
 Projeto-CCF726/
 ├── data/
 │   ├── raw/
-│   │   └── eventos_base_reais.json        <- 172 sessões reais (versionado)
+│   │   └── eventos_base_reais.json        <- Base com 172 sessões (versionado)
 │   └── processed/
 │       └── eventos_processados.csv        <- 50.000 candidatos com features e alvo (não versionado)
 ├── docs/
 │   ├── figures/                           <- Figuras da EDA e dos resultados (300 DPI)
 │   ├── resultados_experimentos.csv        <- Métricas por candidato
 │   ├── resultados_decisao.csv             <- Métricas de decisão por incidente
+│   ├── resultados_latencia.csv            <- Medições de latência
+│   ├── robustez_*.csv                     <- Eventos de fora, sementes, ruído e limiar
+│   ├── melhores_hiperparametros.json      <- Hiperparâmetros escolhidos no tuning
 │   └── estatisticas_descritivas.csv
 ├── models/                                <- best_relocation_model.joblib (não versionado)
 ├── src/
@@ -170,8 +183,11 @@ Projeto-CCF726/
 │   ├── requisicao_saturacao.json          <- Corpo de exemplo para POST /recomendar
 │   └── cenarios/                          <- Cenários prontos da demonstração
 ├── demo.bat                               <- Atalho da demonstração (Windows)
+├── VersaoFinalArtigo/                     <- Versão final do artigo
+├── Projeto-CCF726-2026-02.pdf             <- Especificação do trabalho
 ├── Dockerfile                             <- Imagem da API
-├── requirements.txt
+├── requirements.txt                       <- Dependências do projeto
+├── requirements-api.txt                   <- Dependências da API, com versões fixas
 ├── .env                                   <- Credenciais AWS (não versionado)
 └── README.md
 ```
@@ -181,6 +197,8 @@ Projeto-CCF726/
 ## ⚙️ Como Executar
 
 ### Pré-requisitos
+
+O projeto foi testado com Python 3.13.
 
 ```bash
 python -m venv venv
@@ -208,6 +226,10 @@ ignorado com um aviso e o pipeline local continua normalmente.
 
 ### Pipeline (a partir da raiz do repositório)
 
+A base de sessões já está no repositório. Depois de clonar, os passos **2 e 4** bastam para gerar o
+dataset e o modelo usados na demonstração, na API e nos testes. O passo 1 consulta os sites de novo e
+substitui a base; se as páginas tiverem mudado, os resultados também podem mudar.
+
 | Passo | Comando | Saída | Tempo |
 |---|---|---|---|
 | 1. Coleta (opcional) | `python -m src.crawler.event_crawler` | `data/raw/eventos_base_reais.json` | ~1 min |
@@ -218,7 +240,8 @@ ignorado com um aviso e o pipeline local continua normalmente.
 | 6. Robustez | `python -m src.analysis.robustez` | `docs/robustez_*.csv`, `docs/figures/rob_*.png` | ~3 min |
 | 7. Latência | `python -m src.analysis.latencia` | `docs/resultados_latencia.csv` | ~10 s |
 
-Todas as etapas usam `random_state = 42`, portanto os resultados são reprodutíveis.
+O experimento principal usa `random_state = 42`. As métricas dos modelos podem variar um pouco entre
+execuções ou computadores, por exemplo, por causa do número de *threads* ou das versões das bibliotecas.
 
 ---
 
